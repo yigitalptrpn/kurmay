@@ -228,6 +228,7 @@ mark.srch.cur { outline:2px solid var(--md-primary); }
 .bub .body > * + * { margin-top:8px; }
 .bub .txt { font-size:14px; line-height:1.6; }
 .bub .txt.md { max-width:none; }
+.bub .txt .tamami { display:block; margin-top:8px; font-size:11px; padding:2px 10px; min-height:auto; color:var(--muted); }
 .bub .note { font-size:12.5px; color:var(--muted); }
 .bub .note.warn { color:var(--amber); }
 .bub .note .ham-hata summary { cursor:pointer; font-size:12px; opacity:.85; }
@@ -256,6 +257,7 @@ mark.srch.cur { outline:2px solid var(--md-primary); }
 #cards { display:flex; flex-direction:column; gap:14px; margin-top:14px; }
 #cards > .card, #stream > .card.frozen { margin:0; max-width:100%; border-radius:6px 20px 20px 20px; background:var(--bubble); box-shadow:0 4px 18px color-mix(in srgb, var(--md-primary) 9%, transparent); }
 #cards > .card.hidden { display:none; }
+#cards > .card { scroll-margin-top:14px; } /* planın başına kaydırınca kart üst kenara yapışmasın */
 .card-head { display:flex; align-items:center; gap:10px; margin-bottom:10px; }
 .card-head .label { margin:0; }
 .card-head .cicon { width:34px; height:34px; border-radius:50%; display:grid; place-items:center; background:var(--md-surface-container-high); font-size:16px; flex:none; }
@@ -1451,10 +1453,13 @@ function missText(miss) {
   return t;
 }
 
-function outputNotice(structured, diff, miss) {
+function outputNotice(structured, diff, miss, text) {
   const kutu = (html) => `<div class="notice"><span>⚠</span><span>${html}</span></div>`;
   if (structured === undefined || structured === null) {
-    return kutu(`${missText(miss)} Aşağıda ajanın metin çıktısı var.`);
+    // Onaylanan şey bu metin: sonraki adıma plan olarak o gider — kullanıcı neyi onayladığını bilsin
+    return kutu(String(text || "").trim()
+      ? `${missText(miss)} Aşağıda ajanın yazdığı metin var; onaylarsan sonraki adıma bu metin gider.`
+      : `${missText(miss)} <b>Ajan hiç metin de yazmadı</b> — onaylarsan sonraki adım plansız çalışır. Reddedip yeniden planlatman daha doğru.`);
   }
   const files = structured.file_plan || structured.changes;
   if (!Array.isArray(files) || files.length === 0) {
@@ -1492,10 +1497,11 @@ function salvageJson(text) {
 }
 
 // Şema gelmediğinde onay kartının gövdesi: metinden plan çıkarsa diff, yoksa Markdown
-function rawOutputHtml(text) {
+// commentable: onay kartında parça başına yorum kutusu; sohbette kalan kopyada yok
+function rawOutputHtml(text, commentable = true) {
   const plan = salvageJson(text);
   if (plan) {
-    const diff = renderDiff(plan, true);
+    const diff = renderDiff(plan, commentable);
     const lead = typeof plan.summary === "string" && plan.summary ? `<p class="lead">${esc(plan.summary)}</p>` : "";
     const not = `<p class="lead" style="color:var(--muted);font-size:13px">Model planı araç yerine metnin içine yazmış — ` +
       `metinden çıkarılıp gösteriliyor. Akış bunu yapılandırılmış çıktı olarak almadı (saha timine metin olarak gider, mıntıka dağıtımı yapılmaz).</p>`;
@@ -1807,10 +1813,53 @@ function agentTag(agent) {
 // Yükleme bitince ("ready") bir kez, animasyonsuz en alta inilir.
 function scrollChat(force) {
   if (replaying) return;
+  // Onay kartı açıkken kullanıcı planı okuyor — araya düşen satır sohbeti kendiliğinden kaydırmasın
+  if (!force && !$("approval").classList.contains("hidden")) return;
   const c = $("chat");
   if (force || c.scrollHeight - c.scrollTop - c.clientHeight < 160)
     c.scrollTo({ top: c.scrollHeight, behavior: force ? "instant" : "smooth" });
 }
+
+// ── Kaydırma yeri ────────────────────────────────────────────────────────
+// Oturumdan çıkarken sohbetin neresinde durulduğu saklanır, dönünce aynı yere gelinir.
+// En alttaysa yine en alta inilir (yeni mesajlar görünsün). Sekmeye özel; sayfa yenilenince de geçerli.
+const KAYDIRMA_ANAHTAR = "kurmay-kaydirma";
+let kaydirmaYeri = {};
+try { kaydirmaYeri = JSON.parse(sessionStorage.getItem(KAYDIRMA_ANAHTAR) || "{}") || {}; } catch {}
+let onayEi = -1; // açık onay kartının olay sırası — "ben yokken mi çıktı" ayrımı için
+// Dar ekranda sohbet kutusu değil sayfanın kendisi kayar
+function kaydirici() {
+  const c = $("chat");
+  return getComputedStyle(c).overflowY === "visible" ? document.scrollingElement : c;
+}
+function kaydirmaSakla() {
+  // Geçmiş yüklenirken kaydırma yeri anlamsız — eldeki kayıt kalsın
+  if (!viewSessionId || replaying) return;
+  const c = kaydirici();
+  kaydirmaYeri[viewSessionId] = {
+    top: Math.round(c.scrollTop),
+    alt: c.scrollHeight - c.scrollTop - c.clientHeight < 160,
+    ei: evIndex,
+  };
+  if (lobbyLoaded) for (const id of Object.keys(kaydirmaYeri)) if (!sessionsById[id]) delete kaydirmaYeri[id];
+  try { sessionStorage.setItem(KAYDIRMA_ANAHTAR, JSON.stringify(kaydirmaYeri)); } catch {}
+}
+// Planın (bilgi cevabında cevabın) BAŞINA kaydırır — uzun planda son değil baş görünsün
+function planBasinaKaydir() {
+  if (replaying) return;
+  const cevap = approvalEndsFlow && !$("answerCard").classList.contains("hidden");
+  (cevap ? $("answerCard") : $("approval")).scrollIntoView({ block: "start", behavior: "instant" });
+}
+// Oturum geçmişi yüklenince: ayrıldıktan sonra çıkan (ya da ilk kez görülen) plan başından
+// gösterilir; yoksa bırakılan yer, o da yoksa en alt
+function kaydirmaGeriYukle() {
+  const k = kaydirmaYeri[viewSessionId];
+  const onayAcik = !$("approval").classList.contains("hidden");
+  if (onayAcik && (!k || onayEi >= k.ei)) { planBasinaKaydir(); return; }
+  if (k && !k.alt) { kaydirici().scrollTo({ top: k.top, behavior: "instant" }); return; }
+  scrollChat(true);
+}
+window.addEventListener("pagehide", kaydirmaSakla);
 
 function appendStream(el) {
   el.dataset.agent = logAgent;
@@ -1869,6 +1918,7 @@ function addLog(ts, html, cls) {
 // Her ajan koşusu bir balon: başlıkta avatar+ad, içinde sırayla söyledikleri,
 // araç kapsülleri (📖 dosya, ✏️ +N −M) ve komutlar için mini terminal.
 let bubbles = {};             // ajan anahtarı → açık balon
+let sunulanMetin = null;      // yapılandırılmış çıktı yokken onaya sunulan metnin sohbetteki kopyası
 function bubbleOf(agent, ts) {
   const mevcut = bubbles[agent];
   if (mevcut && mevcut.isConnected) return mevcut;
@@ -2196,7 +2246,11 @@ function handleEvent(e) {
         }
         appendStream(me);
       }
-      addLog(e.ts, `harekât başladı · <span title="${esc(e.targetDir)}">📁 ${esc(shortDir(e.targetDir))}</span>${e.model ? ` · 🧠 ${esc(e.model)}` : ""}${e.effort ? ` · akıl yürütme: ${esc(EFFORT_NAMES[e.effort] || e.effort)}` : ""}`);
+      addLog(e.ts, `harekât başladı · <span title="${esc(e.targetDir)}">📁 ${esc(shortDir(e.targetDir))}</span>${e.model ? ` · 🧠 ${esc(e.model)}` : ""}${e.effort ? ` · akıl yürütme: ${esc(EFFORT_NAMES[e.effort] || e.effort)}` : ""}` +
+        // Hedef dizinin alt klasörlerinde bulunan beceriler — ajanlara bildirildi
+        (e.dirSkills && e.dirSkills.length
+          ? ` · <span title="${esc(e.dirSkills.map((s) => `${s.name} (${s.dir})`).join("\n"))}">📚 ${e.dirSkills.length} mıntıka becerisi</span>`
+          : ""));
       break;
     case "node_skipped": {
       states[e.node] = "disabled";
@@ -2226,6 +2280,15 @@ function handleEvent(e) {
         const d = document.createElement("div");
         d.className = "txt md";
         d.innerHTML = renderMarkdown(trunc(e.text, 2400));
+        // Uzun mesaj kesik gösterilir (sohbet şişmesin) ama tamamı bir tıkla açılır
+        if (e.text.length > 2400) {
+          const btn = document.createElement("button");
+          btn.type = "button";
+          btn.className = "tamami";
+          btn.textContent = `Tamamını göster (${e.text.length.toLocaleString("tr-TR")} karakter)`;
+          btn.addEventListener("click", () => { d.innerHTML = renderMarkdown(e.text); });
+          d.appendChild(btn);
+        }
         bubbleAdd(b, d);
       }
       break;
@@ -2408,6 +2471,7 @@ function handleEvent(e) {
     }
     case "approval_required": {
       sonOnayOlay = e;
+      onayEi = curEi;
       if (!replaying) setTimeout(() => onayDuyur(e), 0);
       // endsFlow: ajan "kod değişikliği gerekmiyor" dedi — onay akışı bitirir,
       // red ise gerekçeyle yeniden planlatır. Zamanlama burada anlamsız, gizlenir.
@@ -2434,7 +2498,16 @@ function handleEvent(e) {
         ? `<div class="notice"><span>⏸</span><span>Planı otomatik iletme açık, ama bu plan ${e.autoForward === "empty"
           ? "boş geldi" : "yapılandırılmış olarak okunamadı"} — Saha Timi plansız çalışmasın diye onayın bekleniyor.</span></div>`
         : "";
-      const uyari = oto + (e.endsFlow && e.structured ? "" : outputNotice(e.structured, diff, e.miss));
+      const uyari = oto + (e.endsFlow && e.structured ? "" : outputNotice(e.structured, diff, e.miss, e.output));
+      // Yapılandırılmış çıktı yoksa onaya sunulan metin sohbette de kalsın: kart onaydan sonra
+      // kapanıyor, balondaki mesajlar kesik olabiliyor — neyin onaylandığı sonradan da görülsün
+      sunulanMetin = null;
+      if ((e.structured === undefined || e.structured === null) && String(e.output || "").trim()) {
+        sunulanMetin = document.createElement("details");
+        sunulanMetin.className = "structured";
+        sunulanMetin.innerHTML = `<summary>📄 onaya sunulan metin</summary>${rawOutputHtml(e.output, false)}`;
+        bubbleAdd(bubbleOf(e.agent, e.ts), sunulanMetin);
+      }
       const lead = e.structured && e.structured.summary
         ? `<p class="lead">${esc(e.structured.summary)}</p>`
         : "";
@@ -2455,9 +2528,9 @@ function handleEvent(e) {
       resetWhen();
       $("approvalAv").innerHTML = avatar(e.agent);
       $("approval").classList.remove("hidden");
-      scrollChat(true);
       setStatus("onay bekliyor", "warn");
       addLog(e.ts, `${esc(agentName(e.agent))} onayını bekliyor`, "warn");
+      planBasinaKaydir();
       break;
     }
     case "plan_forwarded": {
@@ -2479,6 +2552,10 @@ function handleEvent(e) {
     case "approval_resolved":
       $("approval").classList.add("hidden");
       setStatus("çalışıyor", "run");
+      if (sunulanMetin) {
+        sunulanMetin.querySelector("summary").textContent = e.approved ? "📄 onaylanan metin" : "📄 reddedilen metin";
+        sunulanMetin = null;
+      }
       if (e.source === "auto") {
         // Kart açıkken oturumun "Plan onayı" ayarı "onaysız ilet"e çevrildi
         addLog(e.ts, `⏩ "Plan onayı" onaysız ilet yapıldı — bekleyen plan onaysız iletildi`, "ok");
@@ -2907,9 +2984,11 @@ function resetView() {
   logFilter = null; logFilterCount = 0;
   renderLogFilterBar();
   bubbles = {};
+  sunulanMetin = null;
   codeNames = {};
   resetRail();
   finished = false; scheduleCancelled = false; approvalEndsFlow = false;
+  onayEi = -1;
   stopCountdown();
   stopPipelineTicker();
   resetBuild();
@@ -3351,6 +3430,7 @@ function showLoadInfo() {
 }
 
 function openSession(id) {
+  kaydirmaSakla(); // çıkılan oturumda nerede durulduğu — dönünce aynı yer
   if (es) { es.close(); es = null; }
   // Başka oturum yüklenirken geçildiyse onun yükleme durumu kalmasın
   replaying = false;
@@ -3382,7 +3462,7 @@ function openSession(id) {
   showLoadInfo();
   es = new EventSource("/events?session=" + encodeURIComponent(viewSessionId));
   // Yeniden bağlanınca sunucu geçmişi baştan gönderir — çift kayıt olmasın
-  es.onopen = () => { replaying = true; replayStatus = null; loadDone = 0; evIndex = 0; resetView(); showLoadInfo(); };
+  es.onopen = () => { kaydirmaSakla(); replaying = true; replayStatus = null; loadDone = 0; evIndex = 0; resetView(); showLoadInfo(); };
   // Sunucu geçmişten önce kaç olay geleceğini söyler (eski sunucu söylemezse sayı yazılmaz)
   es.addEventListener("history", (m) => { loadTotal = JSON.parse(m.data).count || 0; showLoadInfo(); });
   es.onmessage = (m) => {
@@ -3418,7 +3498,7 @@ function openSession(id) {
       }
     }
     syncTaskCard();
-    scrollChat(true);
+    kaydirmaGeriYukle();
   });
   es.onerror = () => {
     if (es && es.readyState === EventSource.CLOSED) setStatus("oturum bulunamadı", "err");
