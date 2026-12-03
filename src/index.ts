@@ -7,6 +7,7 @@ import { GitOps, type GitOpKind } from "./gitOps.js";
 import { Assistant, type AssistantReply, type AssistantRequest, type McpBridge } from "./assistant.js";
 import { checkAgentMd, composeAgentMd, frontDescription, resolveAgentMd, splitAgentMd } from "./agentMd.js";
 import { loadAgents, skillInfo } from "./agents.js";
+import { dirSkillsFor, findDirSkills } from "./dirSkills.js";
 import { fmtDate, parseRunAt } from "./approval.js";
 import { CLOCK_RE, disabledMcpServers, EMAIL_RE, isEffort, loadAppConfig, modelMissing } from "./config.js";
 import { callMcpTool, listMcpTools, mcpStatus, probeMcp, type McpToolInfo } from "./mcpStatus.js";
@@ -242,6 +243,11 @@ async function executeRun(o: {
   // Bu koşunun olayları buradan başlar (TFS'e yazılacak notun kaynağı)
   const firstEvent = bus.history.length;
   try {
+    // Hedef dizinin alt klasörlerindeki beceriler: ajanlara runAgent bildirir, burada yalnızca gösterilir
+    const dirSkills = dirSkillsFor(cwd, { off: cfg.disabledSkills }).map(({ name, dir }) => ({ name, dir }));
+    if (dirSkills.length) {
+      console.log(`📚 Mıntıka becerileri: ${dirSkills.map((s) => `${s.name} (${s.dir})`).join(", ")}`);
+    }
     bus.emit({
       type: "workflow_started",
       task: display,
@@ -251,6 +257,7 @@ async function executeRun(o: {
       model: cfg.model,
       effort: cfg.effort,
       targetDir: cwd,
+      ...(dirSkills.length ? { dirSkills } : {}),
       entry: cfg.workflow.entry,
       maxCycles: cfg.workflow.maxCycles,
       agents: [...agents.keys()],
@@ -2040,16 +2047,30 @@ async function main() {
           usedBy: agentNodes.filter(([, n]) => (n as { rules?: string[] }).rules?.includes(name)).map(([k]) => k),
         };
       }),
-      skills: [...skillNames].sort().map((name) => {
-        const info = skillInfo(name, configRoot);
-        return {
-          name,
-          description: info?.description ?? "",
-          missing: !info,
-          disabled: off.skills.includes(name),
-          usedBy: agentNodes.filter(([, n]) => (n as { skills?: string[] }).skills?.includes(name)).map(([k]) => k),
-        };
-      }),
+      skills: [
+        ...[...skillNames].sort().map((name) => {
+          const info = skillInfo(name, configRoot);
+          return {
+            name,
+            description: info?.description ?? "",
+            missing: !info,
+            disabled: off.skills.includes(name),
+            usedBy: agentNodes.filter(([, n]) => (n as { skills?: string[] }).skills?.includes(name)).map(([k]) => k),
+          };
+        }),
+        // Mıntıka becerileri: varsayılan hedef dizinin alt klasörlerinde bulunanlar. Aynı adlı
+        // Kurmay becerisi varsa ayrıca yazılmaz (anahtar ada göre — ikisini birlikte kapatır)
+        ...(dirOk(cwd) ? findDirSkills(cwd) : [])
+          .filter((s, i, all) => !skillNames.has(s.name) && all.findIndex((x) => x.name === s.name) === i)
+          .map((s) => ({
+            name: s.name,
+            description: s.description,
+            missing: false,
+            disabled: off.skills.includes(s.name),
+            usedBy: [] as string[],
+            dir: s.dir,
+          })),
+      ],
       mcpServers: Object.entries(cfg.mcpServers ?? {}).map(([name, s]) => ({
         name,
         disabled: !!s.disabled,

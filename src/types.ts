@@ -564,6 +564,8 @@ export interface StructuredMiss {
 }
 
 export interface AgentRunResult {
+  /** Ajanın metin çıktısı. Yapılandırılmış çıktı gelmediyse ajanın bu koşuda yazdığı TÜM
+   *  metin (yalnızca son mesajı değil — plan önceki bir mesajda kalmış olabilir) */
   text: string;
   structured?: unknown;
   /** Şema beklenip structured gelmediyse sebebi */

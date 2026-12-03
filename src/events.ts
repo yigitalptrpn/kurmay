@@ -10,6 +10,8 @@ export type OrchestratorEvent =
       /** Koşunun genel akıl yürütme derinliği (oturum ya da genel ayar; ajan düğümü ezebilir) */
       effort?: string;
       targetDir: string;
+      /** Hedef dizinin alt klasörlerinde bulunan (ve açık olan) beceriler — ajanlara bildirilir (src/dirSkills.ts) */
+      dirSkills?: Array<{ name: string; dir: string }>;
       entry: string;
       maxCycles: number;
       agents: string[];

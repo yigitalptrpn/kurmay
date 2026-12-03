@@ -22,6 +22,7 @@ import {
 } from "./context.js";
 import { buildHooks } from "./hooks.js";
 import { withUserPrompt } from "./agents.js";
+import { dirSkillsFor, withDirSkills } from "./dirSkills.js";
 import {
   apiErrorReason,
   backoffDelay,
@@ -123,6 +124,28 @@ interface SessionHolder {
   blockedWrites?: Set<string>;
   /** İş ortasında özetleme bu ajan koşusunda kapatıldı (özetleme başarısız ya da işe yaramadı) */
   midCompactOff?: boolean;
+  /** Ajanın bu koşuda yazdığı metinler, sırayla (alt ajan mesajları hariç) — yapılandırılmış
+   *  çıktı gelmezse onay kartına ve sonraki ajana yalnızca son mesaj değil bunların tamamı gider */
+  texts?: string[];
+}
+
+/** Tek ajan koşusunun sonucu + o koşuda yazılan tüm metin (yalnızca bu dosyanın içinde taşınır) */
+type QueryResult = AgentRunResult & { fullText?: string };
+
+/** Toplanan metnin üst sınırı (karakter) — aşılırsa SONU korunur (plan çoğunlukla sonda) */
+const FULL_TEXT_MAX = 100_000;
+
+/**
+ * Ajanın koşu boyunca yazdıklarını tek metne toplar. SDK'nin sonuç metni yalnızca SON
+ * mesajdır: model planı önceki bir mesajda yazıp "plan yukarıda" diye bitirdiyse plan
+ * sonuçta yoktur. Son mesaj listede yoksa sona eklenir.
+ */
+function fullTextOf(texts: string[] | undefined, last: string): string {
+  const parts = (texts ?? []).map((t) => t.trim()).filter(Boolean);
+  const son = (last ?? "").trim();
+  if (son && !parts.includes(son)) parts.push(son);
+  const all = parts.join("\n\n");
+  return all.length > FULL_TEXT_MAX ? "…\n" + all.slice(all.length - FULL_TEXT_MAX) : all;
 }
 
 /**
@@ -557,6 +580,12 @@ async function executeQuery(
   // Zaman aşımı / iç deneme sayısı Ayarlar'dan canlı değişebilir — her denemede güncel değer
   const env = agentEnv(cfg, ctxInfo);
   const effort = agent.config.effort ?? cfg.effort;
+  // Hedef dizinin alt klasörlerindeki beceriler (Claude Code yalnızca kökteki .claude/skills'i
+  // buluyor). Ajan dosyayı Read ile okuyacağı için Read aracı olmayan ajana yazılmaz;
+  // dağıtım kopyası yalnızca kendi mıntıkasındakileri görür
+  const dirSkills = agent.config.tools.includes("Read")
+    ? dirSkillsFor(cwd, { scope: opts.writeScope, off: cfg.disabledSkills })
+    : [];
   // İş ortasında özetleme eşiği (jeton): konuşma bunu geçince, o an çalışan araç bitip
   // sonucu kayda yazıldıktan sonra tur kesilir, konuşma özetlenip sürdürülür — sunucu
   // "bağlam doldu" demeden, özetleme isteği de henüz sığarken. 0 = kapalı
@@ -577,7 +606,7 @@ async function executeQuery(
     });
     hooks = { ...hooks, PreToolUse: [...(hooks?.PreToolUse ?? []), ...scope.PreToolUse!] };
   }
-  const result: AgentRunResult = { text: "" };
+  const result: QueryResult = { text: "" };
   // Aç/Kapat sayfasında kapatılan MCP sunucuları başlatılmaz, araçları da listeden çıkar
   const mcpServers = activeMcpServers(cfg);
   const offMcp = disabledMcpServers(cfg);
@@ -632,7 +661,7 @@ async function executeQuery(
         systemPrompt: {
           type: "preset",
           preset: "claude_code",
-          append: withUserPrompt(agent.systemPrompt, cfg.userPrompt),
+          append: withUserPrompt(withDirSkills(agent.systemPrompt, dirSkills), cfg.userPrompt),
         },
         allowedTools: agent.config.tools.filter((t) => !isOffMcpTool(t, offMcp)),
         permissionMode: "acceptEdits",
@@ -722,6 +751,7 @@ async function executeQuery(
         for (const block of message.message.content) {
           if (block.type === "text" && block.text.trim()) {
             console.log(block.text);
+            if (!message.parent_tool_use_id) (session.texts ??= []).push(block.text);
             bus.emit({ type: "agent_text", agent: agent.key, text: block.text });
           } else if (block.type === "tool_use") {
             const detail = toolDetail(block.input);
@@ -762,6 +792,7 @@ async function executeQuery(
           // Hata sonucu (CLI denemeleri tükendi): metin "API Error: …" — çıktı sayılmaz
           if (message.is_error) throw new Error(message.result || "model sunucusu hata döndürdü");
           result.text = message.result;
+          result.fullText = fullTextOf(session.texts, message.result);
           result.sessionId = message.session_id;
           result.contextTokens = session.contextTokens;
           session.id = message.session_id;
@@ -1347,6 +1378,11 @@ async function runAgentInner(
   if (agent.outputSchema && result.structured === undefined) {
     console.warn(`⚠ ${agent.name}: yapılandırılmış çıktı alınamadı, metin kullanılacak`);
   }
+
+  // Yapılandırılmış çıktı yoksa çıktı = ajanın bu koşuda yazdığı her şey. Yalnızca son mesaj
+  // alınırsa önceki mesajda yazılan plan onay kartında görünmez ve sonraki ajana da gitmez.
+  const { fullText, ...sonuc } = result as QueryResult;
+  result = sonuc.structured === undefined && fullText ? { ...sonuc, text: fullText } : sonuc;
 
   if (result.metrics) {
     const m = result.metrics;

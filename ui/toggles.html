@@ -128,7 +128,8 @@ function render() {
   }));
   const skillRows = data.skills.map((s) => row({
     kind: "skill", name: s.name, title: s.name, icon: "📘", color: "var(--amber)",
-    sub: [s.description, usedByText(s.usedBy)].filter(Boolean).join(" · "),
+    // Mıntıka becerisi: hedef dizinin alt klasöründen gelir, ayar dosyasında ajana bağlanmaz
+    sub: [s.description, s.dir ? `Mıntıka: ${s.dir} · orada çalışan ajanlar görür` : usedByText(s.usedBy)].filter(Boolean).join(" · "),
     tags: s.missing ? [`<span class="tag warn">dosyası yok</span>`] : [],
     on: !s.disabled,
   }));
