@@ -452,8 +452,27 @@ export function startUiServer(port: number, options: UiServerOptions): Promise<U
     });
   };
 
-  const server = http.createServer((req, res) => {
-    const url = new URL(req.url ?? "/", "http://localhost");
+  /** İstek başka bir kökenden mi geliyor? Okunamayan köken ("null" dahil) de yabancı sayılır */
+  const foreignOrigin = (req: http.IncomingMessage): boolean => {
+    const origin = req.headers.origin;
+    if (!origin) return false;
+    try {
+      return new URL(origin).host !== req.headers.host;
+    } catch {
+      return true;
+    }
+  };
+
+  const handle = (req: http.IncomingMessage, res: http.ServerResponse) => {
+    // "//" ile başlayan yol gibi çözülemeyen adres (ağ tarayıcıları, yanlış yazılmış adres) servisi düşürmesin
+    let url: URL;
+    try {
+      url = new URL(req.url ?? "/", "http://localhost");
+    } catch {
+      res.writeHead(400, { "content-type": "text/plain; charset=utf-8" });
+      res.end("Geçersiz adres");
+      return;
+    }
     if (req.method === "GET" && (req.url === "/" || req.url === "/index.html")) {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" });
       res.end(fs.readFileSync(uiPath));
@@ -990,11 +1009,7 @@ export function startUiServer(port: number, options: UiServerOptions): Promise<U
     }
     if ((req.url === "/git/plan" || req.url === "/git/uygula") && req.method === "POST") {
       // Depolarda değişiklik yapar: yalnızca JSON ve aynı kökenden (başka site tetikleyemesin)
-      const origin = req.headers.origin;
-      if (
-        !/^application\/json/i.test(req.headers["content-type"] ?? "") ||
-        (origin && new URL(origin).host !== req.headers.host)
-      )
+      if (!/^application\/json/i.test(req.headers["content-type"] ?? "") || foreignOrigin(req))
         return json(res, 403, { ok: false, error: "izin yok" });
       readJson(req, async (parsed) => {
         if (!parsed || !options.git) return json(res, 400, { ok: false, error: "geçersiz istek" });
@@ -1009,11 +1024,7 @@ export function startUiServer(port: number, options: UiServerOptions): Promise<U
     if ((req.url === "/speech/asistan" || req.url === "/speech/asistan/onay") && req.method === "POST") {
       // Bilgisayarda iş yapabildiği için: yalnızca JSON (başka sitenin formu ön sorgusuz gönderemesin)
       // ve başka bir kökenden gelen istek reddedilir
-      const origin = req.headers.origin;
-      if (
-        !/^application\/json/i.test(req.headers["content-type"] ?? "") ||
-        (origin && new URL(origin).host !== req.headers.host)
-      )
+      if (!/^application\/json/i.test(req.headers["content-type"] ?? "") || foreignOrigin(req))
         return json(res, 403, { ok: false, error: "izin yok" });
       const ra = req.socket.remoteAddress ?? "";
       const local = ra === "127.0.0.1" || ra === "::1" || ra === "::ffff:127.0.0.1";
@@ -1675,6 +1686,17 @@ export function startUiServer(port: number, options: UiServerOptions): Promise<U
 
     res.writeHead(404);
     res.end();
+  };
+
+  // Tek bir isteğin hatası bütün servisi (çalışan görevlerle birlikte) düşürmesin
+  const server = http.createServer((req, res) => {
+    try {
+      handle(req, res);
+    } catch (err) {
+      console.error(`⚠ İstek işlenemedi (${req.method} ${req.url}):`, err);
+      if (res.headersSent) res.end();
+      else json(res, 500, { ok: false, error: "istek işlenemedi" });
+    }
   });
 
   return new Promise((resolve, reject) => {
