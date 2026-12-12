@@ -125,6 +125,21 @@ export function planMarkdown(p: FoundPlan): string {
   return out.join("\n");
 }
 
+/**
+ * Planın bir eklenti aracına verilen hali: okunur metin (Markdown) ya da veri (uzak ajana giden
+ * gövdenin aynısı). Aracın alanı nesne bekliyorsa veri nesne olarak, yoksa JSON metni olarak gider.
+ */
+export function planArgument(
+  p: FoundPlan,
+  format: "md" | "json",
+  paramType: string | undefined,
+  meta: { session: string; version: string },
+): unknown {
+  if (format === "md") return planMarkdown(p);
+  const payload = planPayload(p, meta);
+  return paramType === "object" ? payload : JSON.stringify(payload, null, 2);
+}
+
 /** İndirilen dosyanın adı: plan-2026-11-06-1430.md */
 export function planFileName(p: FoundPlan, ext: "md" | "json"): string {
   const d = new Date(p.at);

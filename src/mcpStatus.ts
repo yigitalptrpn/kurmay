@@ -16,7 +16,16 @@ export interface McpToolInfo {
   readOnly?: boolean;
   destructive?: boolean;
   /** Parametreler (yalnızca eklentiye doğrudan sorulunca — listMcpTools) */
-  params?: Array<{ name: string; type?: string; description?: string; required?: boolean }>;
+  params?: Array<{
+    name: string;
+    type?: string;
+    description?: string;
+    required?: boolean;
+    /** Alan yalnızca bu değerleri alıyorsa (form açılır liste gösterir) */
+    options?: string[];
+    /** Sunucunun bildirdiği varsayılan değer (formda ipucu) */
+    default?: string;
+  }>;
 }
 
 /** Bir eklentinin bilinen son durumu (paneldeki durum ışığı bunu gösterir) */
@@ -184,7 +193,7 @@ export async function listMcpTools(name: string, server: McpServerJson, cwd: str
       const page = await client.listTools(cursor ? { cursor } : {});
       for (const t of page.tools) {
         const schema = (t.inputSchema ?? {}) as {
-          properties?: Record<string, { type?: unknown; description?: unknown }>;
+          properties?: Record<string, { type?: unknown; description?: unknown; enum?: unknown; default?: unknown }>;
           required?: string[];
         };
         const params = Object.entries(schema.properties ?? {}).map(([pname, p]) => ({
@@ -192,6 +201,10 @@ export async function listMcpTools(name: string, server: McpServerJson, cwd: str
           ...(typeof p?.type === "string" ? { type: p.type } : {}),
           ...(typeof p?.description === "string" && p.description ? { description: p.description } : {}),
           ...(schema.required?.includes(pname) ? { required: true } : {}),
+          ...(Array.isArray(p?.enum) && p.enum.length ? { options: p.enum.map(String) } : {}),
+          ...(p?.default !== undefined && p.default !== null && typeof p.default !== "object"
+            ? { default: String(p.default) }
+            : {}),
         }));
         tools.push({
           name: t.name,

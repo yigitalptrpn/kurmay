@@ -218,14 +218,27 @@ export type OrchestratorEvent =
   | { type: "plan_forwarded"; agent: string; to: string | null; files: number }
   /** Onay kartındaki plan panelden uzak ajana gönderildi (planWebhook) — akışı etkilemez.
    *  host = hedef adresin sunucu kısmı, status = karşı tarafın HTTP kodu */
-  | { type: "plan_sent"; agent: string; ok: boolean; host: string; status?: number; error?: string }
+  | {
+      type: "plan_sent";
+      agent: string;
+      ok: boolean;
+      /** Uzak ajanın adresi; eklentiyle gönderimde "<eklenti> / <araç>" */
+      host: string;
+      status?: number;
+      error?: string;
+      /** mcp: plan bir eklenti aracıyla gönderildi (yoksa Ayarlar'daki uzak ajan adresi) */
+      via?: "mcp";
+      /** Eklenti aracının cevabı (başı) */
+      reply?: string;
+    }
   | {
       type: "approval_resolved";
       agent: string;
       approved: boolean;
       comment?: string;
-      /** auto: kart açıkken oturumda "onaysız ilet" seçildi, plan ayarla iletildi */
-      source: "terminal" | "web" | "auto";
+      /** auto: kart açıkken oturumda "onaysız ilet" seçildi, plan ayarla iletildi.
+       *  sent: plan eklentiyle dışarı gönderildi, akış burada bitiyor */
+      source: "terminal" | "web" | "auto" | "sent";
     }
   | {
       type: "verdict";
