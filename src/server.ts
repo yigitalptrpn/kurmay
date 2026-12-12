@@ -9,7 +9,7 @@ import { parseFiles, resolveAttachment, type FileInput } from "./attachments.js"
 import { attachmentHeader, BROWSER_ENV, findBrowser, pdfFileName, printPdf } from "./reportPdf.js";
 import { buildEml, renderReportEmail } from "./reportEmail.js";
 import type { SecurityReport } from "./securityReport.js";
-import { findPlan, planFileName, planMarkdown, planPayload, sendPlan } from "./planExport.js";
+import { findPlan, planArgument, planFileName, planMarkdown, planPayload, sendPlan } from "./planExport.js";
 import { SEARCH_KINDS, type SearchKind } from "./search.js";
 import { SPEECH_MAX_BYTES } from "./speech.js";
 import { metindekiAdlar } from "./okunus.js";
@@ -254,6 +254,11 @@ export interface UiServerOptions {
   search?: (q: string, session?: string, kind?: SearchKind) => unknown;
   /** Planın gönderileceği uzak ajan (planWebhook); ayarlı değilse undefined */
   getPlanTarget?: () => { url: string; apiKey?: string } | undefined;
+  /** Planı bir eklenti (MCP) aracıyla gönderme: aracın bilgisi (parametreleri) ve çağrısı */
+  planMcp?: {
+    tool(server: string, tool: string): Promise<{ ok: true; info: McpToolInfo } | { ok: false; error: string }>;
+    call(server: string, tool: string, args: Record<string, unknown>): Promise<{ ok: boolean; text: string }>;
+  };
   /** Uzak ajan adresini/anahtarını kaydeder (boş adres = kaldır): çalışan sürece uygular, config.json'a yazar */
   setPlanWebhook?: (url: string, apiKey: string) => { ok: boolean; error?: string };
   /** Aynı anda koşabilecek görev sınırını değiştirir: çalışan sürece uygular, config.json'a yazar */
@@ -350,6 +355,8 @@ export interface SpeechApi {
  *                   session verilirse yalnızca o oturum. Sonuç oturum oturum, olay sırasıyla (panel o satıra atlar)
  *   GET  /plan-export?session=&format=md|json  oturumun son onay planını dosya olarak indirir (başka ajana vermek için)
  *   POST /plan-send     { session } — o planı planWebhook adresine JSON olarak POST eder; sonuç plan_sent olayıyla sohbete düşer
+ *   POST /plan-mcp      { session, server, tool, args, planField, format } — o planı bir eklenti aracıyla gönderir
+ *                       (plan `planField` alanına konur); başarılıysa bekleyen onay kapanır ve akış biter
  *   POST /plan-webhook  { url, apiKey } — uzak ajan adresi/anahtarı (canlı + config.json; boş adres = kaldır)
  *   GET  /speech        sesle görev yazma ayarları (adres/anahtar genel bağlantıdan) — panel + Ayarlar
  *   POST /session-rename       { id, name } — oturumu elle yeniden adlandırır (sonra kendiliğinden değişmez)
@@ -922,6 +929,62 @@ export function startUiServer(port: number, options: UiServerOptions): Promise<U
           ...(r.error ? { error: r.error } : {}),
         });
         json(res, r.ok ? 200 : 502, { ...r, host });
+      });
+      return;
+    }
+
+    if (req.method === "POST" && req.url === "/plan-mcp") {
+      // Eklenti aracı çağırır (dışarıya veri gönderir): yalnızca JSON ve aynı kökenden
+      if (!/^application\/json/i.test(req.headers["content-type"] ?? "") || foreignOrigin(req))
+        return json(res, 403, { ok: false, error: "izin yok" });
+      readJson(req, async (parsed) => {
+        const id = String(parsed?.session ?? "");
+        const rt = id ? options.openSession(id) : undefined;
+        const plan = rt ? findPlan(rt.bus.history) : undefined;
+        if (!rt || !plan) return json(res, 404, { ok: false, error: "bu oturumda onaya gelmiş bir plan yok" });
+        if (!options.planMcp) return json(res, 409, { ok: false, error: "eklentiyle gönderme kapalı" });
+        const server = String(parsed?.server ?? "").trim();
+        const tool = String(parsed?.tool ?? "").trim();
+        const planField = String(parsed?.planField ?? "").trim();
+        if (!server || !tool) return json(res, 400, { ok: false, error: "eklenti ve araç seçilmeli" });
+        if (!planField) return json(res, 400, { ok: false, error: "planın yazılacağı alan seçilmeli" });
+        const raw = parsed?.args;
+        const args: Record<string, unknown> =
+          raw && typeof raw === "object" && !Array.isArray(raw) ? { ...(raw as Record<string, unknown>) } : {};
+        const found = await options.planMcp.tool(server, tool);
+        if (!found.ok) return json(res, 409, { ok: false, error: found.error });
+        const params = found.info.params ?? [];
+        const field = params.find((p) => p.name === planField);
+        if (!field) return json(res, 400, { ok: false, error: `"${tool}" aracında "${planField}" alanı yok` });
+        const missing = params
+          .filter((p) => p.required && p.name !== planField && (args[p.name] === undefined || args[p.name] === ""))
+          .map((p) => p.name);
+        if (missing.length)
+          return json(res, 400, { ok: false, error: `doldurulması gereken alan boş: ${missing.join(", ")}` });
+        args[planField] = planArgument(plan, parsed?.format === "json" ? "json" : "md", field.type, {
+          session: id,
+          version,
+        });
+        const r = await options.planMcp.call(server, tool, args);
+        const target = `${server} / ${tool}`;
+        // Parametreler olaya yazılmaz (erişim anahtarı olabilir) — yalnızca nereye gittiği ve cevabın başı
+        rt.bus.emit({
+          type: "plan_sent",
+          agent: plan.agent,
+          ok: r.ok,
+          host: target,
+          via: "mcp",
+          ...(r.ok ? { reply: r.text.slice(0, 4000) } : { error: r.text.slice(0, 1000) }),
+        });
+        // İşi karşı taraf yapacak: bekleyen onay kapanır, akış biter (Saha Timi çalışmaz).
+        // Araç çalışırken onay başka yoldan verildiyse akışa dokunulmaz.
+        const finished = r.ok && plan.pending ? rt.resolveApproval({ approved: true, handoff: true }) : false;
+        json(res, r.ok ? 200 : 502, {
+          ok: r.ok,
+          target,
+          finished,
+          ...(r.ok ? { reply: r.text.slice(0, 4000) } : { error: r.text.slice(0, 1000) }),
+        });
       });
       return;
     }

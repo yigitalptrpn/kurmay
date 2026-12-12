@@ -20,6 +20,8 @@ export interface ApprovalResult {
   runAt?: number;
   /** Kart açıkken oturumun "Plan onayı" ayarı "onaysız ilet"e çevrildi — onayı ayar verdi */
   auto?: boolean;
+  /** Plan onay kartından bir eklenti aracıyla dışarı gönderildi — işi orası yapacak, akış burada biter */
+  handoff?: boolean;
 }
 
 /** Zamanlanmış beklemenin nasıl sona erdiği */
@@ -72,12 +74,26 @@ export function parseRunAt(input: string): number | undefined {
   return Number.isNaN(abs) ? undefined : abs;
 }
 
-async function askTerminal(agentName: string, signal: AbortSignal, endsFlow = false): Promise<ApprovalResult> {
+/** Ajanın çıktısı bir bilgi cevabı mı (kod planı değil): dolu `answer` alanı */
+export function hasAnswer(structured: unknown): boolean {
+  const a = (structured as { answer?: unknown } | null | undefined)?.answer;
+  return typeof a === "string" && a.trim().length > 0;
+}
+
+async function askTerminal(
+  agentName: string,
+  signal: AbortSignal,
+  endsFlow = false,
+  /** Ajan soruya cevap verdi: "yeniden planla" değil, konuşmanın devamı sorulur */
+  answered = false,
+): Promise<ApprovalResult> {
   const rl = readline.createInterface({ input: stdin, output: stdout });
   try {
-    const soru = endsFlow
-      ? `\n❓ ${agentName} kod değişikliği gerekmediğini söylüyor. Akış burada bitsin mi? (e=bitir / h=gerekçeyle yeniden planlat): `
-      : `\n❓ ${agentName} çıktısını onaylıyor musun? (e/h): `;
+    const soru = answered
+      ? `\n❓ ${agentName} cevap verdi. Yeterli mi? (e=bitir / h=devam mesajı yaz): `
+      : endsFlow
+        ? `\n❓ ${agentName} kod değişikliği gerekmediğini söylüyor. Akış burada bitsin mi? (e=bitir / h=gerekçeyle yeniden planlat): `
+        : `\n❓ ${agentName} çıktısını onaylıyor musun? (e/h): `;
     const answer = (await rl.question(soru, { signal })).trim().toLowerCase();
 
     if (answer === "e" || answer === "evet" || answer === "y" || answer === "yes") {
@@ -93,7 +109,10 @@ async function askTerminal(agentName: string, signal: AbortSignal, endsFlow = fa
       return { approved: true, runAt };
     }
 
-    const comment = await rl.question("Neyin değişmesini istiyorsun? ", { signal });
+    const comment = await rl.question(
+      answered ? "Ne sormak ya da düzeltmek istiyorsun? " : "Neyin değişmesini istiyorsun? ",
+      { signal },
+    );
     return { approved: false, comment: comment.trim() || undefined };
   } finally {
     rl.close();
@@ -127,7 +146,7 @@ export async function askUserApproval(
   const candidates: Promise<{ result: ApprovalResult; source: "terminal" | "web" }>[] = [];
   if (!web?.exclusive) {
     candidates.push(
-      askTerminal(agentName, ac.signal, endsFlow)
+      askTerminal(agentName, ac.signal, endsFlow, endsFlow && hasAnswer(structured))
         .then((result) => ({ result, source: "terminal" as const }))
         .catch(() => never),
     );
@@ -152,7 +171,11 @@ export async function askUserApproval(
   }
 
   if (winner.source === "web") {
-    console.log(`\n🌐 Onay web panelinden geldi: ${winner.result.approved ? "onaylandı" : "reddedildi"}`);
+    console.log(
+      winner.result.handoff
+        ? `\n📤 Plan panelden eklentiyle gönderildi`
+        : `\n🌐 Onay web panelinden geldi: ${winner.result.approved ? "onaylandı" : "reddedildi"}`,
+    );
   }
 
   bus.emit({
@@ -160,7 +183,7 @@ export async function askUserApproval(
     agent: agentName,
     approved: winner.result.approved,
     comment: winner.result.comment,
-    source: winner.result.auto ? "auto" : winner.source,
+    source: winner.result.handoff ? "sent" : winner.result.auto ? "auto" : winner.source,
   });
 
   return winner.result;

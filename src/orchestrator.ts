@@ -1,5 +1,5 @@
 import path from "node:path";
-import { askUserApproval, fmtDate, waitForScheduledTime, type WebApprovalChannel } from "./approval.js";
+import { askUserApproval, fmtDate, hasAnswer, waitForScheduledTime, type WebApprovalChannel } from "./approval.js";
 import { runBuild } from "./build.js";
 import type { EventBus } from "./events.js";
 import { extractVerdict } from "./verdict.js";
@@ -31,6 +31,8 @@ interface RunContext {
   outputs: Map<string, AgentOutput>;
   /** Reject döngüsünden veya kullanıcı reddinden gelen düzeltme talebi */
   feedback?: string;
+  /** followup: geri bildirim bir ret değil, Analist'in cevabına kullanıcının yazdığı devam mesajı */
+  feedbackKind?: "followup";
   /** En son structured çıktıdaki değişen dosya yolları — build düğümü kullanır */
   changedFiles: string[];
   /** Fanout düğümü → repo → o repo kopyasının son sonucu. Red turunda yalnızca
@@ -98,7 +100,13 @@ function buildPrompt(agent: AgentDefinition, ctx: RunContext): string {
   }
 
   if (ctx.feedback) {
-    parts.push(`# Düzeltilmesi gerekenler (öncelikli)\n${ctx.feedback}`);
+    parts.push(
+      ctx.feedbackKind === "followup"
+        ? `# Kullanıcının devam mesajı (öncelikli)\n` +
+            `Az önce verdiğin cevaba karşılık kullanıcı aşağıdakini yazdı. Buna cevap ver. ` +
+            `Kullanıcı açıkça kod değişikliği istemiyorsa plan çıkarma.\n\n${ctx.feedback}`
+        : `# Düzeltilmesi gerekenler (öncelikli)\n${ctx.feedback}`,
+    );
   }
 
   // Kullanıcı bazı adımları kapattıysa (ör. küçük iş için planlamasız akış),
@@ -432,6 +440,7 @@ export async function runWorkflow(
           bus.emit({ type: "workflow_failed", error });
           return;
         }
+        ctx.feedbackKind = undefined;
         ctx.feedback =
           `Derleme başarısız — "${result.failedModule}" modülü derlenmedi. ` +
           `Aşağıdaki derleme çıktısındaki hataları düzelt:\n\n${result.log ?? ""}`;
@@ -550,8 +559,21 @@ export async function runWorkflow(
           result.miss,
           autoBlocked,
         );
+        if (approval.handoff) {
+          // Plan onay kartından bir eklenti aracıyla dışarı gönderildi: işi orası yapacak
+          console.log(`\n📤 ${agent.name} planı eklentiyle gönderildi — akış burada bitiyor.`);
+          bus.emit({ type: "workflow_finished" });
+          return;
+        }
         if (!approval.approved) {
-          ctx.feedback = approval.comment || "Kullanıcı çıktıyı reddetti, gözden geçir.";
+          // Bilgi cevabına yazılan karşılık bir ret değil, konuşmanın devamı: ajana öyle sunulur
+          const answered = endsFlow && hasAnswer(result.structured);
+          ctx.feedbackKind = answered ? "followup" : undefined;
+          ctx.feedback =
+            approval.comment ||
+            (answered
+              ? "Kullanıcı cevabı yeterli bulmadı. Daha açık ve ayrıntılı anlat."
+              : "Kullanıcı çıktıyı reddetti, gözden geçir.");
           // Ret de ileri bir zamana verilebilir ("bunu yarın sabah yeniden planla"):
           // onaydaki zamanlamayla aynı bekleme — erken çalıştırma ya da iptal edilebilir
           if (approval.runAt && approval.runAt > Date.now()) {
@@ -635,6 +657,7 @@ export async function runWorkflow(
             });
             return;
           }
+          ctx.feedbackKind = undefined;
           ctx.feedback = verdict.issues.map((i) => `- [${i.severity}] ${i.file}: ${i.description}`).join("\n");
           console.log(
             `🔁 Tur ${rejectCycles}/${workflow.maxCycles}: sorunlar "${agent.config.verdict.onReject}" ajanına geri gönderiliyor`,

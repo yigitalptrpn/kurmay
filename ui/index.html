@@ -155,6 +155,37 @@ mark.srch.cur { outline:2px solid var(--md-primary); }
 .mtool ul { margin:6px 0 0; padding-left:18px; font-size:12px; color:var(--muted); }
 .mtool ul code { font:600 12px var(--font-mono); color:var(--text); }
 .mtool p { margin:6px 0 0; font-size:12.5px; line-height:1.45; color:var(--muted); white-space:pre-wrap; overflow-wrap:anywhere; max-height:9.5em; overflow:auto; }
+/* Bilgi cevabında kartın damgası "onay" demez (Evrak / Karargâh) — aynı harf sayısı, mühür yerinde kalır */
+[data-theme="evrak"] #approval.cevap::after, [data-theme="karargah"] #approval.cevap::after { content:"CEVAP VERİLDİ"; }
+/* Planı eklentiyle gönder penceresi */
+.pm-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px 14px; }
+.pm-f { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.pm-f > span { font-size:12px; color:var(--muted); overflow-wrap:anywhere; }
+.pm-f > span b { color:var(--text); font-family:var(--font-mono); font-weight:600; }
+.pm-f > span i { font-style:normal; color:var(--red); }
+.pm-f :is(select, input, textarea) { width:100%; min-width:0; flex:none; box-sizing:border-box; text-transform:none; }
+.pm-f textarea { min-height:64px; max-height:160px; resize:vertical; font:12.5px/1.45 var(--font-mono); align-self:stretch; }
+.pm-f small { font-size:11.5px; line-height:1.4; color:var(--muted); overflow-wrap:anywhere; }
+/* Yalnızca parametre listesi kayar; başlık, seçimler ve gönder düğmesi hep görünür */
+#planMcpDlg .mdlg-in > :not(#pmParams) { flex:none; }
+#pmParams { overflow:auto; min-height:90px; flex:1; display:flex; flex-direction:column; gap:10px; padding-right:4px; }
+#pmToolInfo { max-height:4.4em; overflow:auto; white-space:pre-wrap; }
+#pmToolInfo:empty { display:none; }
+.pm-foot { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.pm-foot .sp { flex:1; }
+#pmInfo { font-size:12.5px; color:var(--muted); overflow-wrap:anywhere; flex:1 1 220px; }
+#pmInfo.err { color:var(--red); }
+@media (max-width:560px) { .pm-grid { grid-template-columns:minmax(0,1fr); } }
+/* Dar ya da alçak ekranda pencerenin tamamı kayar; gönder düğmesi altta sabit kalır */
+@media (max-width:560px), (max-height:640px) {
+  #planMcpDlg .mdlg-in { overflow:auto; }
+  #pmParams { overflow:visible; flex:none; min-height:0; padding-right:0; }
+  .pm-foot { position:sticky; bottom:0; padding:8px 0; background:var(--md-surface-container); }
+}
+/* Sohbetteki "plan gönderildi" satırında aracın cevabı */
+#stream > .sys .pm-cevap { display:block; margin-top:4px; text-align:left; }
+#stream > .sys .pm-cevap summary { cursor:pointer; }
+#stream > .sys .pm-cevap pre { margin:4px 0 2px; padding:6px 8px; max-height:220px; overflow:auto; font:12px/1.45 var(--font-mono); white-space:pre-wrap; overflow-wrap:anywhere; color:var(--text); background:color-mix(in srgb, var(--text) 6%, transparent); border-radius:6px; }
 [data-theme="evrak"] .mdlg, [data-theme="evrak"] .mtool { border-radius:3px; }
 [data-theme="radar"] .mdlg, [data-theme="radar"] .mtool { border-radius:2px; }
 .pill { white-space:nowrap; }
@@ -968,7 +999,7 @@ textarea { resize:none; overflow-y:auto; line-height:1.45; max-height:clamp(120p
       </div>
 
       <div class="card hidden" id="approval">
-        <div class="card-head"><span id="approvalAv"></span><div class="label">Onayın bekleniyor</div></div>
+        <div class="card-head"><span id="approvalAv"></span><div class="label" id="approvalHead">Onayın bekleniyor</div></div>
         <div style="font-weight:600;margin-bottom:6px" id="approvalTitle"></div>
         <div id="approvalText"></div>
         <div class="row">
@@ -994,6 +1025,7 @@ textarea { resize:none; overflow-y:auto; line-height:1.45; max-height:clamp(120p
           <button id="btnPlanMd" title="Planı okunur metin olarak indir — doğrudan başka bir ajana verilebilir">⬇ Planı indir (.md)</button>
           <button id="btnPlanJson" title="Planı yapılandırılmış veri olarak indir (uzak ajana giden gövdenin aynısı)">⬇ Veri olarak (.json)</button>
           <button id="btnPlanSend" class="hidden" title="Planı Ayarlar'daki uzak ajan adresine gönderir — akış onayını beklemeye devam eder">📤 Uzak ajana gönder</button>
+          <button id="btnPlanMcp" class="hidden" title="Planı bağlı bir eklentinin aracıyla gönderir (ör. uzaktaki bir bota). Gönderim başarılıysa görev burada biter">📤 Eklentiyle gönder</button>
           <span id="planSendInfo" style="font-size:12px;color:var(--muted)"></span>
         </div>
       </div>
@@ -1171,6 +1203,28 @@ textarea { resize:none; overflow-y:auto; line-height:1.45; max-height:clamp(120p
     <div id="mcpToolList"></div>
   </div>
 </dialog>
+<dialog id="planMcpDlg" class="mdlg" aria-labelledby="planMcpTitle">
+  <div class="mdlg-in">
+    <div class="mdlg-h"><span id="planMcpTitle">Planı eklentiyle gönder</span><span class="sp"></span>
+      <button type="button" id="planMcpClose">Kapat</button></div>
+    <div class="mdlg-sub">Seçtiğin aracı Kurmay kendisi çağırır. Plan seçtiğin alana yazılır, öteki alanları sen doldurursun. Gönderim başarılıysa görev burada biter; Saha Timi çalışmaz.</div>
+    <div class="pm-grid">
+      <label class="pm-f"><span>Eklenti</span><select id="pmServer"></select></label>
+      <label class="pm-f"><span>Araç</span><select id="pmTool"></select></label>
+    </div>
+    <div class="mdlg-sub" id="pmToolInfo"></div>
+    <div class="pm-grid" id="pmPlanRow">
+      <label class="pm-f"><span>Plan şu alana yazılsın</span><select id="pmField"></select></label>
+      <label class="pm-f"><span>Planın biçimi</span><select id="pmFormat">
+        <option value="md">Okunur metin</option>
+        <option value="json">Veri (görev, dizin ve plan birlikte)</option>
+      </select></label>
+    </div>
+    <div id="pmParams"></div>
+    <div class="pm-foot"><span id="pmInfo"></span>
+      <button type="button" id="pmSend" class="primary">📤 Gönder ve görevi bitir</button></div>
+  </div>
+</dialog>
 <script>
 const $ = (id) => document.getElementById(id);
 
@@ -1192,6 +1246,9 @@ let prPending = null;      // PR'a yazılmayı bekleyen taslak (tfs_pr_writeback
 function tfsOn() { return !!(tfs.enabled && tfs.ready); }
 // Bekleyen onay akışı bitirecek mi (ajan "kod değişikliği gerekmiyor" dedi mi)
 let approvalEndsFlow = false;
+// Onay kartı bir bilgi cevabı için açık (Analist soruya cevap verdi): kart sohbet diliyle sorar —
+// "Tamam" görevi bitirir, kutuya yazılan mesaj Analist'e konuşmanın devamı olarak gider
+let approvalAnswer = false;
 // Çalışan ajanların başlangıç zamanı — pipeline düğümünde canlı süre göstermek için
 let runningSince = {};
 let pipelineTicker = null;
@@ -1257,7 +1314,7 @@ const ACTION_NAMES = { create: "yeni", created: "yeni", modify: "değişecek", m
 const SEVERITY_NAMES = { low: "düşük", medium: "orta", high: "yüksek", critical: "kritik", info: "bilgi" };
 // Güvenlik denetçisinin genel risk düzeyi (şema enum'u İngilizce kalır, ekranda Türkçe)
 const RISK_NAMES = { none: "risk yok", low: "düşük", medium: "orta", high: "yüksek", critical: "kritik" };
-const SOURCE_NAMES = { web: "panel", terminal: "terminal", timer: "zamanlayıcı", auto: "plan onayı ayarı" };
+const SOURCE_NAMES = { web: "panel", terminal: "terminal", timer: "zamanlayıcı", auto: "plan onayı ayarı", sent: "eklentiyle gönderildi" };
 const ROUTE_VALUES = { implement: "uygulama", done: "bitir", developer: "uygulama" }; // son değer: eski kayıtlar
 const TOOL_NAMES = { Read: "Dosya oku", Write: "Dosya yaz", Edit: "Düzenle", MultiEdit: "Çoklu düzenle", NotebookEdit: "Defter düzenle",
   Glob: "Dosya bul", Grep: "Metin ara", Bash: "Komut", WebSearch: "İnternette ara", WebFetch: "Sayfa getir",
@@ -2475,21 +2532,29 @@ function handleEvent(e) {
       if (!replaying) setTimeout(() => onayDuyur(e), 0);
       // endsFlow: ajan "kod değişikliği gerekmiyor" dedi — onay akışı bitirir,
       // red ise gerekçeyle yeniden planlatır. Zamanlama burada anlamsız, gizlenir.
-      $("approvalTitle").textContent = e.endsFlow
+      approvalAnswer = !!e.endsFlow && hasAnswer(e.structured);
+      $("approvalHead").textContent = approvalAnswer ? "Karşılığın bekleniyor" : "Onayın bekleniyor";
+      $("approval").classList.toggle("cevap", approvalAnswer);
+      $("approvalTitle").textContent = approvalAnswer
+        ? `${agentName(e.agent)} cevap verdi`
+        : e.endsFlow
         ? `${agentName(e.agent)} kod değişikliği gerekmediğini söylüyor`
         : `${agentName(e.agent)} ${roleOf(e.agent).base === "analist" ? "harekât planı" : "çıktısı"} onayını bekliyor`;
       approvalEndsFlow = !!e.endsFlow;
       $("planOut").classList.toggle("hidden", !!e.endsFlow);
       $("planSendInfo").textContent = "";
       if (!replaying) refreshPlanSend();
-      $("btnApprove").textContent = e.endsFlow ? "Bitir" : "Onayla";
-      $("rejectComment").placeholder = e.endsFlow
+      $("btnApprove").textContent = approvalAnswer ? "Tamam" : e.endsFlow ? "Bitir" : "Onayla";
+      $("rejectComment").placeholder = approvalAnswer
+        ? "Devam sorunu ya da düzeltmeni yaz… (Enter gönderir)"
+        : e.endsFlow
         ? "Neden gerekli? (isteğe bağlı)"
         : "Red gerekçesi (isteğe bağlı)";
       // Zaman seçimi hem onaya hem redde uygulanır: onayda sonraki adım, redde yeniden
       // planlama o zaman başlar. Akışı bitiren kartta "Bitir"in zamanı olmaz — yalnızca
       // "yeniden planla" için anlamlı, etiket bunu söyler
-      $("whenLabel").textContent = e.endsFlow ? "Yeniden planlama ne zaman başlasın?" : "Ne zaman devam etsin?";
+      $("whenLabel").textContent = approvalAnswer ? "Yeni cevap ne zaman hazırlansın?"
+        : e.endsFlow ? "Yeniden planlama ne zaman başlasın?" : "Ne zaman devam etsin?";
       $("whenLabel").title = e.endsFlow ? "" : "Onaylarsan sonraki adım, reddedersen yeniden planlama bu zamanda başlar";
       const diff = renderDiff(e.structured, true);
       // endsFlow'da boş file_plan BEKLENEN durum — "somut değişiklik yok" uyarısı yanıltırdı
@@ -2514,8 +2579,8 @@ function handleEvent(e) {
       if (e.endsFlow && hasAnswer(e.structured)) {
         // Bilgi cevabı: içerik yukarıdaki cevap kartında — burada sadece karar
         $("approvalText").innerHTML =
-          `<p class="lead" style="color:var(--muted)">Cevap yukarıdaki kartta. Yeterliyse <b>Bitir</b>; ` +
-          `aslında bir değişiklik istiyorsan gerekçeyle <b>yeniden planla</b>.</p>`;
+          `<p class="lead" style="color:var(--muted)">Cevap yukarıdaki kartta. Yeterliyse <b>Tamam</b> de, görev biter. ` +
+          `Sormak ya da düzeltmek istediğin bir şey varsa aşağıya yaz ve <b>Gönder</b>'e bas; ${esc(agentName(e.agent))} ona göre yeniden cevaplar.</p>`;
       } else if (diff) {
         $("approvalText").innerHTML = uyari + lead + diff;
       } else if (e.structured) {
@@ -2528,8 +2593,8 @@ function handleEvent(e) {
       resetWhen();
       $("approvalAv").innerHTML = avatar(e.agent);
       $("approval").classList.remove("hidden");
-      setStatus("onay bekliyor", "warn");
-      addLog(e.ts, `${esc(agentName(e.agent))} onayını bekliyor`, "warn");
+      setStatus(approvalAnswer ? "cevap verdi" : "onay bekliyor", "warn");
+      addLog(e.ts, approvalAnswer ? `${esc(agentName(e.agent))} cevap verdi — karşılığını bekliyor` : `${esc(agentName(e.agent))} onayını bekliyor`, "warn");
       planBasinaKaydir();
       break;
     }
@@ -2544,6 +2609,14 @@ function handleEvent(e) {
       break;
     }
     case "plan_sent":
+      if (e.via === "mcp") {
+        // Bir eklenti aracıyla gönderildi: başarılıysa ardından akış biter (approval_resolved "sent")
+        addLog(e.ts, e.ok
+          ? `📤 Plan eklentiyle gönderildi → <b>${esc(e.host)}</b>` +
+            (e.reply ? `<details class="pm-cevap"><summary>aracın cevabı</summary><pre>${esc(e.reply)}</pre></details>` : "")
+          : `📤 Plan eklentiyle gönderilemedi → <b>${esc(e.host)}</b>: ${esc(e.error || "bilinmeyen hata")}`, e.ok ? "ok" : "err");
+        break;
+      }
       // Panelden uzak ajana gönderildi — akış etkilenmez, onay beklemeye devam eder
       addLog(e.ts, e.ok
         ? `📤 Plan uzak ajana gönderildi → <b>${esc(e.host)}</b>${e.status ? ` (${e.status})` : ""}`
@@ -2553,8 +2626,26 @@ function handleEvent(e) {
       $("approval").classList.add("hidden");
       setStatus("çalışıyor", "run");
       if (sunulanMetin) {
-        sunulanMetin.querySelector("summary").textContent = e.approved ? "📄 onaylanan metin" : "📄 reddedilen metin";
+        sunulanMetin.querySelector("summary").textContent =
+          e.source === "sent" ? "📄 gönderilen metin" : e.approved ? "📄 onaylanan metin" : "📄 reddedilen metin";
         sunulanMetin = null;
+      }
+      if (e.source === "sent") {
+        // Plan eklentiyle dışarı gönderildi: işi orası yapacak, akış burada bitiyor
+        if ($("planMcpDlg").open) $("planMcpDlg").close();
+        addLog(e.ts, "Plan dışarı gönderildi — görev burada bitiyor, Saha Timi çalışmayacak", "ok");
+        break;
+      }
+      if (sonOnayOlay && sonOnayOlay.endsFlow && hasAnswer(sonOnayOlay.structured) && e.source !== "auto") {
+        // Bilgi cevabı: "onay / ret" değil. Tamam = cevap yeterli; yazılan mesaj sohbette kullanıcının balonu olur
+        if (e.approved) addLog(e.ts, `cevap yeterli bulundu (${SOURCE_NAMES[e.source] || e.source})`, "ok");
+        else {
+          const me = document.createElement("div");
+          me.className = "me";
+          me.textContent = e.comment || "Cevabı daha açık anlat.";
+          appendStream(me);
+        }
+        break;
       }
       if (e.source === "auto") {
         // Kart açıkken oturumun "Plan onayı" ayarı "onaysız ilet"e çevrildi
@@ -2842,7 +2933,8 @@ function buildRejectComment() {
 function updateRejectLabel() {
   const n = hunkComments().length;
   // endsFlow'da "Reddet" yanıltıcı: reddedilen bir çıktı değil, "gerek yok" kararı
-  const base = approvalEndsFlow ? "Hayır, yeniden planla" : "Reddet";
+  // Bilgi cevabında ortada plan yok: düğme kutudaki mesajı gönderir
+  const base = approvalAnswer ? "Gönder" : approvalEndsFlow ? "Hayır, yeniden planla" : "Reddet";
   $("btnReject").textContent = n ? `${base} (${n} yorum)` : base;
 }
 
@@ -2865,7 +2957,14 @@ $("approvalText").addEventListener("input", (ev) => {
 });
 
 async function sendApproval(approved) {
-  const comment = approved ? "" : buildRejectComment();
+  // Bilgi cevabında kutudaki yazı bir ret gerekçesi değil, Analist'e giden mesajdır ("Genel:" öneki yok).
+  // Boş mesaj gönderilmez — "Gönder" önce yazmayı ister
+  if (!approved && approvalAnswer && !$("rejectComment").value.trim()) {
+    $("rejectComment").placeholder = "Önce mesajını yaz, sonra Gönder'e bas";
+    $("rejectComment").focus();
+    return;
+  }
+  const comment = approved ? "" : approvalAnswer ? $("rejectComment").value.trim() : buildRejectComment();
   // "Bitir" akışı kapatır, zamanı yok; onay ve ret (yeniden planla) seçilen zamanda devam eder
   const runAt = approved && approvalEndsFlow ? undefined : selectedRunAt();
   await fetch("/approval", {
@@ -2919,6 +3018,210 @@ $("btnPlanSend").addEventListener("click", async () => {
   }
   b.disabled = false;
 });
+// ---- Planı eklentiyle gönder ----
+// Onay kartındaki plan bağlı bir eklentinin (MCP) aracıyla dışarı gönderilir, ör. uzaktaki bir bota.
+// Aracı Kurmay kendisi çağırır (model araya girmez, planı reddetmek gerekmez). Plan seçilen alana
+// yazılır; öteki alanlar aracın bildirdiği parametrelerden kurulan formdan gelir. Son seçim ve
+// değerler bu tarayıcıda hatırlanır. Gönderim başarılıysa görev biter (Saha Timi çalışmaz).
+const PM_ANAHTAR = "kurmay-plan-eklenti";
+let pmKayit = { son: null, araclar: {} };
+try { pmKayit = { ...pmKayit, ...JSON.parse(localStorage.getItem(PM_ANAHTAR) || "{}") }; } catch { /* kayıt bozuksa boş başlar */ }
+if (!pmKayit.araclar || typeof pmKayit.araclar !== "object") pmKayit.araclar = {};
+let pmTools = [];        // seçili eklentinin araçları
+let pmYukNo = 0;         // araç listesi isteklerinin sırası (geç gelen eski yanıt yok sayılır)
+const pmGizliler = {};   // gizli görünen alanlar (erişim anahtarı vb.) diske yazılmaz, sayfa açıkken tutulur
+const pmKey = (s, t) => s + "/" + t;
+const pmArac = () => pmTools.find((t) => t.name === $("pmTool").value);
+const pmGizliMi = (ad) => /token|secret|password|passwd|api[-_]?key|apikey|parola|sifre|şifre|anahtar/i.test(ad);
+function pmBilgi(metin, hata) { $("pmInfo").textContent = metin || ""; $("pmInfo").classList.toggle("err", !!hata); }
+/** Planın yazılacağı alan için tahmin: adı plana benzeyen, yoksa ilk zorunlu metin alanı */
+function pmAlanTahmin(params) {
+  const ad = (p) => p.name.toLowerCase();
+  const bul = params.find((p) => /plan/.test(ad(p))) ||
+    params.find((p) => /^(content|body|text|message|prompt|task|description|markdown|input|icerik|metin|mesaj|gorev)$/.test(ad(p))) ||
+    params.find((p) => p.required && (!p.type || p.type === "string")) || params[0];
+  return bul ? bul.name : "";
+}
+/** Formdaki ham değerler (alan adı → yazılan metin) */
+function pmHam() {
+  const out = {};
+  for (const el of $("pmParams").querySelectorAll("[data-p]")) out[el.dataset.p] = el.value;
+  return out;
+}
+/** Plan alanı dışındaki parametrelerin formu */
+function pmFormCiz(degerler) {
+  const t = pmArac();
+  const alan = $("pmField").value;
+  const params = t ? (t.params || []) : [];
+  $("pmPlanRow").classList.toggle("hidden", params.length === 0);
+  $("pmSend").disabled = !t || params.length === 0;
+  if (t && params.length === 0) {
+    $("pmParams").innerHTML = `<div class="empty">Bu aracın parametresi yok — planın yazılacağı alan olmadığı için bununla gönderilemez.</div>`;
+    return;
+  }
+  $("pmParams").innerHTML = params.filter((p) => p.name !== alan).map((p) => {
+    const v = degerler[p.name] ?? "";
+    const baslik = `<span><b>${esc(p.name)}</b>${p.required ? " <i>zorunlu</i>" : ""}${p.type ? " · " + esc(p.type) : ""}</span>`;
+    const ipucu = p.default !== undefined && !p.required ? ` placeholder="boşsa: ${esc(p.default)}"` : "";
+    let kutu;
+    if (p.options) {
+      kutu = `<select data-p="${esc(p.name)}">${p.required ? "" : '<option value="">(boş)</option>'}` +
+        p.options.map((o) => `<option value="${esc(o)}"${o === v ? " selected" : ""}>${esc(o)}</option>`).join("") + "</select>";
+    } else if (p.type === "boolean") {
+      kutu = `<select data-p="${esc(p.name)}">${p.required ? "" : '<option value="">(boş)</option>'}` +
+        `<option value="true"${v === "true" ? " selected" : ""}>evet</option><option value="false"${v === "false" ? " selected" : ""}>hayır</option></select>`;
+    } else if (p.type === "number" || p.type === "integer") {
+      kutu = `<input type="number" data-p="${esc(p.name)}" value="${esc(v)}"${p.type === "integer" ? ' step="1"' : ' step="any"'}${ipucu}>`;
+    } else if (p.type === "object" || p.type === "array") {
+      kutu = `<textarea data-p="${esc(p.name)}" spellcheck="false" placeholder='${p.type === "array" ? '["…"]' : '{"…": "…"}'}'>${esc(v)}</textarea>`;
+    } else {
+      kutu = `<input type="${pmGizliMi(p.name) ? "password" : "text"}" data-p="${esc(p.name)}" value="${esc(v)}" autocomplete="off"${ipucu}>`;
+    }
+    const not = [p.description, pmGizliMi(p.name) ? "Bu alan kaydedilmez; sayfayı yenileyince yeniden yazman gerekir." : ""].filter(Boolean).join(" ");
+    return `<label class="pm-f">${baslik}${kutu}${not ? `<small>${esc(not)}</small>` : ""}</label>`;
+  }).join("");
+}
+/** Araç seçilince: kayıtlı alan / biçim / değerler ve form */
+function pmAracSecildi() {
+  const t = pmArac();
+  const params = t ? (t.params || []) : [];
+  const anahtar = t ? pmKey($("pmServer").value, t.name) : "";
+  const k = pmKayit.araclar[anahtar];
+  $("pmToolInfo").textContent = t && t.description ? t.description.trim() : "";
+  $("pmField").innerHTML = params.map((p) => `<option value="${esc(p.name)}">${esc(p.name)}${p.type ? " · " + esc(p.type) : ""}</option>`).join("");
+  $("pmField").value = k && params.some((p) => p.name === k.field) ? k.field : pmAlanTahmin(params);
+  const alanTuru = (params.find((p) => p.name === $("pmField").value) || {}).type;
+  $("pmFormat").value = k ? (k.format === "json" ? "json" : "md") : alanTuru === "object" ? "json" : "md";
+  pmFormCiz({ ...(k ? k.args : {}), ...(pmGizliler[anahtar] || {}) });
+  pmBilgi("");
+}
+async function pmAraclariYukle(secili) {
+  const no = ++pmYukNo;
+  const name = $("pmServer").value;
+  pmTools = [];
+  $("pmTool").innerHTML = `<option value="">yükleniyor…</option>`;
+  $("pmTool").disabled = true;
+  pmAracSecildi();
+  if (!name) { $("pmTool").innerHTML = ""; return pmBilgi("Bağlı eklenti yok", true); }
+  let r;
+  try { r = await (await fetch("/mcp-tools?name=" + encodeURIComponent(name))).json(); }
+  catch { r = { ok: false, error: "sunucuya ulaşılamadı" }; }
+  if (no !== pmYukNo) return;
+  $("pmTool").disabled = false;
+  if (!r.ok || !(r.tools || []).length) {
+    $("pmTool").innerHTML = "";
+    return pmBilgi(r.ok ? "Bu eklenti araç bildirmedi" : "Araçlar okunamadı: " + (r.error || "bilinmeyen hata"), true);
+  }
+  pmTools = r.tools;
+  $("pmTool").innerHTML = pmTools.map((t) => `<option value="${esc(t.name)}">${esc(t.name)}</option>`).join("");
+  // Önce son kullanılan; yoksa adı gönderme işine benzeyen ve salt okunur olmayan ilk araç
+  const tahmin = pmTools.find((t) => !t.readOnly && /plan|send|gonder|submit|task|message|create/i.test(t.name)) || pmTools.find((t) => !t.readOnly) || pmTools[0];
+  $("pmTool").value = secili && pmTools.some((t) => t.name === secili) ? secili : tahmin.name;
+  pmAracSecildi();
+}
+async function openPlanMcp() {
+  const list = mcpData.servers || [];
+  $("pmServer").innerHTML = list.map((s) => `<option value="${esc(s.name)}">${esc(s.name)}${s.status === "disabled" ? " (ajanlara kapalı)" : ""}</option>`).join("");
+  const son = pmKayit.son;
+  const ilk = list.find((s) => s.status !== "disabled") || list[0];
+  $("pmServer").value = son && list.some((s) => s.name === son.server) ? son.server : ilk ? ilk.name : "";
+  pmBilgi("");
+  if (!$("planMcpDlg").open) $("planMcpDlg").showModal();
+  await pmAraclariYukle(son && son.server === $("pmServer").value ? son.tool : "");
+}
+/** Formdan aracın girdisi: türüne çevrilmiş değerler (args) + hatırlanacak ham hal (sakla) */
+function pmTopla() {
+  const t = pmArac();
+  const alan = $("pmField").value;
+  const ham = pmHam();
+  const args = {}, sakla = {}, gizli = {};
+  for (const p of (t.params || [])) {
+    if (p.name === alan) continue;
+    const v = ham[p.name] ?? "";
+    if (v === "") {
+      if (p.required) return { hata: `“${p.name}” boş olamaz` };
+      continue;
+    }
+    if (pmGizliMi(p.name)) gizli[p.name] = v; else sakla[p.name] = v;
+    if (p.type === "number" || p.type === "integer") {
+      const n = Number(v);
+      if (!Number.isFinite(n) || (p.type === "integer" && !Number.isInteger(n))) return { hata: `“${p.name}” ${p.type === "integer" ? "tam sayı" : "sayı"} olmalı` };
+      args[p.name] = n;
+    } else if (p.type === "boolean") args[p.name] = v === "true";
+    else if (p.type === "object" || p.type === "array") {
+      try { args[p.name] = JSON.parse(v); } catch { return { hata: `“${p.name}” geçerli JSON değil` }; }
+      if (Array.isArray(args[p.name]) !== (p.type === "array") || args[p.name] === null || typeof args[p.name] !== "object")
+        return { hata: `“${p.name}” ${p.type === "array" ? "bir liste ([…])" : "bir nesne ({…})"} olmalı` };
+    } else args[p.name] = v;
+  }
+  return { args, sakla, gizli };
+}
+/** Planı eklenti aracıyla gönderir; sonuç { ok, error?, finished? } */
+async function pmIstek(server, tool, field, format, args) {
+  try {
+    return await (await fetch("/plan-mcp", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ session: viewSessionId, server, tool, planField: field, format, args }),
+    })).json();
+  } catch {
+    return { ok: false, error: "sunucuya ulaşılamadı" };
+  }
+}
+async function pmGonder() {
+  const t = pmArac();
+  if (!t) return pmBilgi("Önce bir araç seç", true);
+  const alan = $("pmField").value;
+  if (!alan) return pmBilgi("Planın yazılacağı alanı seç", true);
+  const top = pmTopla();
+  if (top.hata) return pmBilgi(top.hata, true);
+  const server = $("pmServer").value, format = $("pmFormat").value;
+  pmKayit.son = { server, tool: t.name };
+  pmKayit.araclar[pmKey(server, t.name)] = { field: alan, format, args: top.sakla };
+  pmGizliler[pmKey(server, t.name)] = top.gizli;
+  try { localStorage.setItem(PM_ANAHTAR, JSON.stringify(pmKayit)); } catch { /* yer yoksa hatırlanmaz */ }
+  $("pmSend").disabled = true;
+  pmBilgi("gönderiliyor… (aracın cevabı bekleniyor)");
+  const r = await pmIstek(server, t.name, alan, format, top.args);
+  $("pmSend").disabled = false;
+  // Ayrıntı sohbete plan_sent satırıyla düşer; başarılıysa akış biter ve kart kapanır
+  if (r.ok) { $("planMcpDlg").close(); $("planSendInfo").textContent = "✓ eklentiyle gönderildi"; }
+  else pmBilgi("✗ " + (r.error || "gönderilemedi"), true);
+}
+$("btnPlanMcp").addEventListener("click", () => openPlanMcp());
+$("planMcpClose").addEventListener("click", () => $("planMcpDlg").close());
+$("planMcpDlg").addEventListener("click", (ev) => { if (ev.target === $("planMcpDlg")) $("planMcpDlg").close(); });
+$("pmServer").addEventListener("change", () => pmAraclariYukle(""));
+$("pmTool").addEventListener("change", pmAracSecildi);
+$("pmField").addEventListener("change", () => pmFormCiz(pmHam()));
+$("pmSend").addEventListener("click", pmGonder);
+/** Sesle: son kullanılan araç ve değerler kayıtlıysa sorup gönderir, değilse pencereyi açar */
+function planEklentiSesle() {
+  if (!goruluyor("approval") || $("planOut").classList.contains("hidden")) return olmaz("Onay bekleyen bir plan yok.");
+  if ($("btnPlanMcp").classList.contains("hidden")) return olmaz("Bağlı eklenti yok.");
+  const son = pmKayit.son;
+  const k = son && pmKayit.araclar[pmKey(son.server, son.tool)];
+  if (!k) { openPlanMcp(); return tamam("Gönderme penceresi açıldı. Aracı ve alanları seç."); }
+  const args = { ...k.args, ...(pmGizliler[pmKey(son.server, son.tool)] || {}) };
+  onayIste(`Planı <b>${esc(son.server)} / ${esc(son.tool)}</b> ile son değerlerle göndereyim mi? Görev burada biter.`, async () => {
+    sesNot("⏳ Plan gönderiliyor…", "bilgi", true);
+    // Kayıtlı değerler metin; sayı / evet-hayır / liste alanları için pencere açılmadan çevrilemez → türler sunucudaki araçtan
+    const d = await fetch("/mcp-tools?name=" + encodeURIComponent(son.server)).then((x) => x.json()).catch(() => ({}));
+    const arac = (d.tools || []).find((t) => t.name === son.tool);
+    if (!arac) { openPlanMcp(); return olmaz("Araç okunamadı. Pencereyi açtım, oradan gönder."); }
+    for (const p of (arac.params || [])) {
+      const v = args[p.name];
+      if (v === undefined) continue;
+      if (p.type === "number" || p.type === "integer") args[p.name] = Number(v);
+      else if (p.type === "boolean") args[p.name] = v === "true";
+      else if (p.type === "object" || p.type === "array") { try { args[p.name] = JSON.parse(v); } catch { /* sunucu reddeder */ } }
+    }
+    const r = await pmIstek(son.server, son.tool, k.field, k.format, args);
+    if (r.ok) return tamam("Plan gönderildi, görev bitti");
+    openPlanMcp();
+    olmaz("Gönderilemedi: " + esc(r.error || "bilinmeyen hata") + ". Pencereyi açtım.");
+  }, { evetAd: "Gönder" });
+}
 $("btnReject").addEventListener("click", () => sendApproval(false));
 
 async function sendSchedule(action) {
@@ -4019,6 +4322,7 @@ $("mcpDlg").addEventListener("click", (ev) => { if (ev.target === $("mcpDlg")) $
 function renderMcp(data) {
   const list = data.servers || [];
   $("mcpBox").classList.toggle("hidden", list.length === 0);
+  $("btnPlanMcp").classList.toggle("hidden", list.length === 0);
   $("mcpProbe").disabled = !!data.probing;
   if (data.probing) mcpDetails = {}; // yeniden yoklanıyor: araç ayrıntıları da tazelensin
   $("mcpList").innerHTML = list.map((s) => {
@@ -4309,6 +4613,12 @@ for (const id of ["taskInput", "rejectComment"]) {
   el.addEventListener("input", () => autoGrow(el));
   autoGrow(el);
 }
+// Bilgi cevabında kutu bir sohbet kutusudur: Enter mesajı gönderir, Shift+Enter satır açar
+$("rejectComment").addEventListener("keydown", (ev) => {
+  if (!approvalAnswer || ev.key !== "Enter" || ev.shiftKey || ev.isComposing) return;
+  ev.preventDefault();
+  sendApproval(false);
+});
 
 // ── Sesle yaz ────────────────────────────────────────────────────────────
 // Ayarlar'da ses tanıma sunucusu girildiyse görev kutusunun yanında 🎙 düğmesi çıkar. Tıkla → konuş →
@@ -4741,7 +5051,8 @@ function onayDuyur(e) {
   const soru = e.endsFlow && hasAnswer(e.structured) ? `${ad} cevap verdi.`
     : e.endsFlow ? `${ad} kod değişikliği gerekmediğini söylüyor.`
     : `${ad} planı hazır${dosya ? `, ${dosya} dosya` : ""}; onayını bekliyor.`;
-  if (!okumaTeklif(esc(soru), () => planSoz(e), "Sonra “onayla”, “reddet, çünkü …” ya da “bitir”")) konus(soru);
+  const ipucu = e.endsFlow && hasAnswer(e.structured) ? "Sonra “bitir” ya da “yorum yap …” (bitince “gönder”)" : "Sonra “onayla”, “reddet, çünkü …” ya da “bitir”";
+  if (!okumaTeklif(esc(soru), () => planSoz(e), ipucu)) konus(soru);
 }
 /** Lobi: başka oturumlarda onay bekleyen, biten, hata veren iş — sesle çalışılıyorsa söylenir */
 let lobiDurum = null;
@@ -5086,6 +5397,7 @@ const KOMUTLAR = [
   { re: /^(plan )?(onay beklemeden (devam et|ilerle|gec|ilet|gonder)|onaysiz (ilet|gec|devam et)|otomatik ilet(meyi ac)?)$/, yap: () => fwdSesle(true) },
   { ornek: "onayla", re: /^(onayla|onayliyorum|plani onayla|onay ver|devam et)$/, yap: () => akisOnay(false) },
   { ornek: "bitir", re: /^(bitir|akisi bitir)$/, yap: () => akisOnay(true) },
+  { ornek: "planı eklentiyle gönder", re: /^plani? (eklentiyle|eklenti ile|eklentiye|bota|bot a|mcp ile|mcp ye|mcp den|disari) (gonder|yolla|ilet|ver)$/, yap: () => planEklentiSesle() },
   { ornek: "yorum yap … · not ekle … (birden çok cümle; bitince “tekrar plan yap”)", re: /^(genel )?((bir )?(yorumum|notum) var|(not|yorum) (ekle|yaz|yap|gir|birak)|not al|notu|yorumu|not|yorum)(\s+(.+))?$/d, yap: (m, ham) => yorumYazimiBasla(null, m.indices[8] ? ham.slice(m.indices[8][0]).trim() : "", /yorum/.test(m[2]) ? "yorum" : "not") },
   { ornek: "Toplam.java için yorum …", re: /^(?<dosya>.+?)\s+(dosyasi|dosyasina|dosyasinin)?\s*(icin|için)\s+(?<kel>not|yorum)(\s+(ekle|yaz|yap|gir|birak))?(\s+(?<metin>.+))?$/d, yap: (m, ham) => yorumYazimiBasla(serbest(ham, m, 1), m.indices.groups.metin ? ham.slice(m.indices.groups.metin[0]).trim() : "", m.groups.kel) },
   { ornek: "reddet, çünkü … · tekrar plan yap", re: /^(reddet|yeniden planla|tekrar planla|tekrar plan yap|yeniden plan yap|plani yeniden yap|plani tekrar yap|bastan planla)(\s+(cunku|gerekce|gerekcesi)?\s*(.*))?$/d, yap: (m, ham) => akisRet(serbest(ham, m, 4)) },
@@ -5193,6 +5505,7 @@ const EN_CEVAP = [ // soru açıkken
   [/^(no|nope|cancel|don'?t|never mind|not now|later|no thanks)$/i, "hayır"],
 ];
 const EN_KOMUT = [
+  [/^send (the )?plan (to|with|via|through) (the |a )?(bot|plugin|mcp|tool)$/i, "planı eklentiyle gönder"],
   [/^(open|show) (the )?assistant settings$/i, "asistan ayarlarını aç"],
   [/^(open|show) (the )?assistant( screen| panel)?$/i, "asistan ekranını aç"],
   [/^(close|hide) (the )?assistant( screen| panel)?$/i, "asistan ekranını kapat"],
@@ -5328,7 +5641,7 @@ const KALIPLAR = [
   "<numara> numaralı work item'ı çek", "<numara> numaralı pull request'i aç", "bana atananları göster",
   "birinciyi seç", "ikinciyi seç", "üçüncüyü seç", "sonuncuyu seç", "<sıra numarası> seç",
   "pull request'lerimin durumu", "seçimi kaldır", "yorumları ele al", "incele", "onay beklemeden devam et", "onay beklesin",
-  "onayla", "bitir", "reddet", "reddet çünkü <gerekçe>", "tekrar plan yap", "yorum yap <yorum>", "not ekle <not>", "<dosya adı> için yorum <yorum>", "durdur", "şimdi çalıştır", "başlat", "kutuyu temizle",
+  "onayla", "bitir", "planı eklentiyle gönder", "reddet", "reddet çünkü <gerekçe>", "tekrar plan yap", "yorum yap <yorum>", "not ekle <not>", "<dosya adı> için yorum <yorum>", "durdur", "şimdi çalıştır", "başlat", "kutuyu temizle",
   "ayarları aç", "aç kapat sayfasını aç", "güvenlik raporlarını aç", "sürüm notlarını aç",
   "kenar çubuğunu aç", "kenar çubuğunu kapat", "temayı <evrak|radar|harita|karargah|sade|gece> yap",
   "akıl yürütmeyi <kapalı|düşük|orta|yüksek|çok yüksek|en yüksek> yap", "akıl yürütmeyi yükselt", "akıl yürütmeyi düşür",
@@ -5654,15 +5967,22 @@ function fwdSesle(onaysiz) {
 function akisOnay(bitir) {
   if (!goruluyor("approval")) return olmaz("Onay bekleyen bir plan yok.");
   const metin = $("btnApprove").textContent.trim();
-  const bitirKarti = /bitir/i.test(metin);
+  const bitirKarti = approvalEndsFlow || /bitir/i.test(metin);
   if (bitir && !bitirKarti) return olmaz("Bu kart akışı bitirmiyor — planı onaylamak için “onayla” de.");
-  onayIste(bitirKarti ? "Akış bitirilsin mi?" : "Plan onaylansın mı? Saha Timi çalışmaya başlar.", () => { $("btnApprove").click(); tamam(bitirKarti ? "Akış bitirildi" : "Plan onaylandı"); });
+  onayIste(approvalAnswer ? "Cevap yeterli mi? Görev bitirilsin mi?" : bitirKarti ? "Akış bitirilsin mi?" : "Plan onaylansın mı? Saha Timi çalışmaya başlar.", () => { $("btnApprove").click(); tamam(bitirKarti ? "Görev bitirildi" : "Plan onaylandı"); });
 }
 function akisRet(gerekce) {
   if (!goruluyor("approval")) return olmaz("Onay bekleyen bir plan yok.");
   if (gerekce) kutuyaEkle($("rejectComment"), gerekce);
   const notlar = buildRejectComment(), n = notSayisi();
   const genel = $("rejectComment").value.trim();
+  if (approvalAnswer) {
+    // Bilgi cevabı: ortada reddedilecek plan yok — söylenen, Analist'e konuşmanın devamı olarak gider
+    if (!genel) return olmaz("Önce mesajını söyle: “yorum yap …” diye başla.");
+    return onayIste(`Analist'e bu mesaj gönderilsin mi?<pre class="ses-notlar">${esc(genel)}</pre>`, () => {
+      $("btnReject").click(); tamam("Mesaj gönderildi, Analist cevaplıyor");
+    }, { soz: `Analist'e şu mesaj gönderilsin mi? ${genel}`, evetAd: "Gönder" });
+  }
   const soz = n ? `${n} yorumla yeniden planlansın mı? ` + [genel && `Genel yorum: ${genel}`,
     ...hunkComments().map((c) => `${dosyaAdi(c.path)} için: ${c.text}`)].filter(Boolean).map((x) => x.replace(/[.\s]+$/, "") + ".").join(" ")
     : "Plan yorumsuz reddedilsin mi?";

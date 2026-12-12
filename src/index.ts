@@ -2428,6 +2428,24 @@ async function main() {
       setAssistantSettings,
       setPlanWebhook,
       getPlanTarget: () => (cfg.planWebhook?.url ? cfg.planWebhook : undefined),
+      // Planı eklenti aracıyla gönderme: asistanla aynı eklenti kümesi (genel Aç/Kapat ya da "asistana açık")
+      planMcp: {
+        tool: async (name, tool) => {
+          const server = assistantServers()[name];
+          if (!server) return { ok: false, error: `"${name}" eklentisi yok ya da kapalı` };
+          try {
+            const info = (await listMcpTools(name, server, mcpProbeDir())).find((t) => t.name === tool);
+            return info ? { ok: true, info } : { ok: false, error: `"${name}" eklentisinde "${tool}" aracı yok` };
+          } catch (e) {
+            return { ok: false, error: `eklentiye bağlanılamadı: ${e instanceof Error ? e.message : String(e)}` };
+          }
+        },
+        call: async (name, tool, args) => {
+          const server = assistantServers()[name];
+          if (!server) return { ok: false, text: `"${name}" eklentisi yok ya da kapalı` };
+          return callMcpTool(name, server, mcpProbeDir(), tool, args);
+        },
+      },
       search: (q, session, kind) => {
         const list = session ? sessions.all().filter((s) => s.id === session) : sessions.all();
         // Bellekteki oturumda panelin oynattığı geçmişin kendisi aranır (olay sırası birebir aynı)
